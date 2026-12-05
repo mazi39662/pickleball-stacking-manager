@@ -1,0 +1,116 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Helper functions
+    function isAuthenticated() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isNonAnonymousUser() {
+      return isAuthenticated() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isOwner(userId) {
+      return isNonAnonymousUser() && request.auth.uid == userId;
+    }
+
+    function isSessionOrganizer(sessionId) {
+      return isNonAnonymousUser() &&
+        exists(/databases/$(database)/documents/sessions/$(sessionId)) &&
+        get(/databases/$(database)/documents/sessions/$(sessionId)).data.organizerId == request.auth.uid;
+    }
+
+    function validString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Users collection: users/{userId}
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && validString(request.resource.data.username, 1, 60)
+        && validString(request.resource.data.email, 3, 120);
+      allow update: if isOwner(userId)
+        && request.resource.data.email == resource.data.email;
+      allow delete: if false;
+    }
+
+    // Saved player roster: players/{playerId}
+    match /players/{playerId} {
+      allow read: if isNonAnonymousUser() && resource.data.userId == request.auth.uid;
+      allow create: if isNonAnonymousUser()
+        && request.resource.data.userId == request.auth.uid
+        && validString(request.resource.data.name, 1, 80);
+      allow update: if isNonAnonymousUser()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && validString(request.resource.data.name, 1, 80);
+      allow delete: if isNonAnonymousUser() && resource.data.userId == request.auth.uid;
+    }
+
+    // Stacking sessions: sessions/{sessionId}
+    match /sessions/{sessionId} {
+      allow read: if isNonAnonymousUser() && resource.data.organizerId == request.auth.uid;
+
+      allow create: if isNonAnonymousUser()
+        && request.resource.data.organizerId == request.auth.uid
+        && validString(request.resource.data.sessionName, 1, 100)
+        && request.resource.data.numberOfCourts is int
+        && request.resource.data.numberOfCourts >= 1
+        && request.resource.data.numberOfCourts <= 32
+        && request.resource.data.status in ['draft', 'active', 'paused', 'ended'];
+
+      allow update: if isNonAnonymousUser()
+        && resource.data.organizerId == request.auth.uid
+        && request.resource.data.organizerId == resource.data.organizerId
+        && validString(request.resource.data.sessionName, 1, 100)
+        && request.resource.data.numberOfCourts is int
+        && request.resource.data.numberOfCourts >= 1
+        && request.resource.data.numberOfCourts <= 32
+        && request.resource.data.status in ['draft', 'active', 'paused', 'ended'];
+
+      allow delete: if isNonAnonymousUser() && resource.data.organizerId == request.auth.uid;
+
+      // Session players subcollection: sessions/{sessionId}/players/{playerId}
+      match /players/{playerId} {
+        allow read: if isSessionOrganizer(sessionId);
+        allow create, update: if isSessionOrganizer(sessionId)
+          && validString(request.resource.data.name, 1, 80)
+          && request.resource.data.wins is int && request.resource.data.wins >= 0
+          && request.resource.data.losses is int && request.resource.data.losses >= 0
+          && request.resource.data.totalGames is int && request.resource.data.totalGames >= 0
+          && request.resource.data.currentStack in ['winners', 'losers', 'waiting']
+          && request.resource.data.currentStatus in ['Waiting', 'Playing', 'Winners', 'Losers', 'Inactive'];
+        allow delete: if isSessionOrganizer(sessionId);
+      }
+
+      // Session matches subcollection: sessions/{sessionId}/matches/{matchId}
+      match /matches/{matchId} {
+        allow read: if isSessionOrganizer(sessionId);
+        allow create, update: if isSessionOrganizer(sessionId)
+          && request.resource.data.courtNumber is int && request.resource.data.courtNumber >= 1
+          && request.resource.data.roundNumber is int && request.resource.data.roundNumber >= 1
+          && request.resource.data.teamAPlayerIds is list && request.resource.data.teamAPlayerIds.size() == 2
+          && request.resource.data.teamBPlayerIds is list && request.resource.data.teamBPlayerIds.size() == 2
+          && request.resource.data.status in ['in_progress', 'completed', 'cancelled'];
+        allow delete: if isSessionOrganizer(sessionId);
+      }
+
+      // Session match results subcollection: sessions/{sessionId}/matchResults/{resultId}
+      match /matchResults/{resultId} {
+        allow read: if isSessionOrganizer(sessionId);
+        allow create, update: if isSessionOrganizer(sessionId)
+          && validString(request.resource.data.matchId, 1, 120)
+          && validString(request.resource.data.playerId, 1, 120)
+          && request.resource.data.result in ['win', 'loss'];
+        allow delete: if isSessionOrganizer(sessionId);
+      }
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
