@@ -54,7 +54,7 @@ async function handleLogout() {
   await authStore.logout()
   sessionsStore.clear()
   playersStore.clear()
-  router.push('/login')
+  router.push('/')
 }
 
 function goRegisterFromGuest() {

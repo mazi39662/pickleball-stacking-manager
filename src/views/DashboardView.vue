@@ -2,18 +2,17 @@
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
+  ArrowRight,
   Clock,
   LayoutGrid,
-  Play,
   Plus,
   Swords,
   Trophy,
   UserPlus,
   Users,
+  Zap,
 } from 'lucide-vue-next'
 import AppButton from '@/components/common/AppButton.vue'
-import AppBadge from '@/components/common/AppBadge.vue'
-import EmptyState from '@/components/common/EmptyState.vue'
 import StatCard from '@/components/dashboard/StatCard.vue'
 import DashboardPlayerTable from '@/components/dashboard/DashboardPlayerTable.vue'
 import LeaderboardCard from '@/components/players/LeaderboardCard.vue'
@@ -27,7 +26,7 @@ import { useSessionsStore } from '@/stores/sessions'
 import { useOrganizerGuard } from '@/composables/useOrganizerGuard'
 import { useToast } from '@/composables/useToast'
 import type { LeaderboardEntry, SessionPlayer } from '@/types'
-import { calculateWinPercentage, formatRelativeDate } from '@/utils/stats'
+import { calculateWinPercentage } from '@/utils/stats'
 
 const router = useRouter()
 const authStore = useAuthStore()
@@ -41,16 +40,27 @@ const showCreateSession = ref(false)
 const showAddPlayer = ref(false)
 const addingPlayer = ref(false)
 const selectedProfilePlayer = ref<SessionPlayer | null>(null)
+const mobileTab = ref<'players' | 'leaderboard'>('players')
 
 const activeBundle = computed(() => sessionsStore.activeBundle)
 const activeSession = computed(() => activeBundle.value?.session ?? null)
 const sessionPlayers = computed(() => activeBundle.value?.players ?? [])
 
 const totalPlayers = computed(() => sessionPlayers.value.length)
+const liveCourtsCount = computed(() => matchmakingStore.activeMatches.length)
 const availableCourtsCount = computed(() => matchmakingStore.openCourtNumbers.length)
 const totalCourtsCount = computed(() => activeSession.value?.numberOfCourts ?? 0)
 const gamesPlayedCount = computed(() => matchmakingStore.completedMatches.length)
 const playersWaitingCount = computed(() => matchmakingStore.availablePlayers.length)
+
+const canQuickStart = computed(
+  () =>
+    Boolean(activeSession.value) &&
+    isOrganizer.value &&
+    activeSession.value?.status !== 'ended' &&
+    availableCourtsCount.value > 0 &&
+    playersWaitingCount.value >= 4,
+)
 
 const leaderboardEntries = computed<LeaderboardEntry[]>(() =>
   sessionPlayers.value.map((p) => ({
@@ -62,19 +72,6 @@ const leaderboardEntries = computed<LeaderboardEntry[]>(() =>
     winPercentage: calculateWinPercentage(p.wins, p.totalGames),
   })),
 )
-
-const sessionStatusVariant = computed(() => {
-  switch (activeSession.value?.status) {
-    case 'active':
-      return 'winner'
-    case 'paused':
-      return 'waiting'
-    case 'ended':
-      return 'neutral'
-    default:
-      return 'navy'
-  }
-})
 
 async function handleQuickAddPlayer(payload: { name: string; alsoSaveToRoster: boolean }) {
   addingPlayer.value = true
@@ -96,7 +93,7 @@ async function handleQuickAddPlayer(payload: { name: string; alsoSaveToRoster: b
       savedPlayerId,
       isGuestPlayer: !savedPlayerId,
     })
-    toast.success('Player added', `${payload.name} joined the Waiting Queue.`)
+    toast.success('Player added', `${payload.name} joined the Waiting rack.`)
     showAddPlayer.value = false
   } catch (err) {
     toast.error('Could not add player', (err as Error).message)
@@ -122,13 +119,13 @@ async function handleStartStacking() {
     ) {
       const created = await matchmakingStore.fillAllOpenCourts()
       toast.success(
-        'Stacking started!',
+        'Courts filled!',
         `Assigned ${created.length} court${created.length === 1 ? '' : 's'}.`,
       )
     }
     router.push('/matchmaking')
   } catch (err) {
-    toast.warning('Matchmaking opened', (err as Error).message)
+    toast.warning('Courts opened', (err as Error).message)
     router.push('/matchmaking')
   }
 }
@@ -140,40 +137,61 @@ function handleSelectLeaderboardEntry(entry: LeaderboardEntry) {
 </script>
 
 <template>
-  <div class="space-y-6">
-    <!-- Top Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-      <div>
-        <h1 class="text-2xl sm:text-3xl font-extrabold text-[#14213D] tracking-tight">
-          Dashboard
-        </h1>
-        <p class="text-sm text-slate-500 mt-0.5">
-          Manage your active open-play session, courts, and live player standings.
-        </p>
+  <div class="space-y-4 sm:space-y-5">
+    <!-- Compact Mobile-First Header -->
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div
+          class="w-9 h-9 rounded-xl bg-[#0F1D33] flex items-center justify-center shrink-0 shadow-sm"
+        >
+          <svg class="w-5 h-5 text-[#BEF264]" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill="currentColor" />
+            <circle cx="9" cy="8.5" r="1.4" fill="#0F1D33" />
+            <circle cx="15" cy="8.5" r="1.4" fill="#0F1D33" />
+            <circle cx="7.5" cy="13.2" r="1.4" fill="#0F1D33" />
+            <circle cx="12" cy="12.5" r="1.5" fill="#0F1D33" />
+            <circle cx="16.5" cy="13.2" r="1.4" fill="#0F1D33" />
+            <circle cx="10.2" cy="16.8" r="1.3" fill="#0F1D33" />
+            <circle cx="14.2" cy="16.8" r="1.3" fill="#0F1D33" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <h1 class="text-lg sm:text-2xl font-black text-[#0F1D33] tracking-tight truncate">
+            {{ activeSession ? activeSession.sessionName : 'Ready to Play?' }}
+          </h1>
+        </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
-        <AppButton variant="outline" @click="showCreateSession = true">
-          <Plus class="w-4 h-4" />
-          <span>Create Session</span>
-        </AppButton>
-        <AppButton
-          v-if="activeSession && isOrganizer && activeSession.status !== 'ended'"
-          variant="secondary"
-          @click="showAddPlayer = true"
+      <div class="flex items-center gap-2 shrink-0">
+        <select
+          v-if="activeSession && sessionsStore.sessions.length > 1"
+          :value="activeSession.id"
+          aria-label="Switch session"
+          class="max-w-[130px] sm:max-w-[180px] px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold focus:outline-none truncate"
+          @change="sessionsStore.selectSession(($event.target as HTMLSelectElement).value)"
         >
-          <UserPlus class="w-4 h-4" />
-          <span>Add Player</span>
-        </AppButton>
-        <AppButton v-if="activeSession" variant="primary" @click="router.push('/matchmaking')">
-          <Swords class="w-4 h-4" />
-          <span>View Matchmaking</span>
-        </AppButton>
+          <option
+            v-for="b in sessionsStore.sessions"
+            :key="b.session.id"
+            :value="b.session.id"
+          >
+            {{ b.session.sessionName }}
+          </option>
+        </select>
+
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold text-[#14213D] shadow-xs hover:bg-slate-50 active:scale-[0.98] transition-all"
+          @click="showCreateSession = true"
+        >
+          <Plus class="w-3.5 h-3.5 text-[#16A34A]" />
+          <span>New</span>
+        </button>
       </div>
     </div>
 
     <!-- Loading Skeleton -->
-    <div v-if="sessionsStore.loading" class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+    <div v-if="sessionsStore.loading" class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       <div
         v-for="i in 4"
         :key="i"
@@ -181,122 +199,178 @@ function handleSelectLeaderboardEntry(entry: LeaderboardEntry) {
       />
     </div>
 
-    <!-- Empty State when no session exists -->
-    <EmptyState
+    <!-- Fun Empty State when no session exists -->
+    <div
       v-else-if="!activeSession"
-      :icon="Trophy"
-      title="No active stacking session yet"
-      description="Create your first pickleball open-play session, pick the number of courts, and add players to start automatic paddle stacking."
+      class="court-apron rounded-3xl p-4 sm:p-6 shadow-lg border border-emerald-900/20"
     >
-      <template #actions>
-        <AppButton variant="primary" size="lg" @click="showCreateSession = true">
-          <Plus class="w-4 h-4" />
-          <span>Create Stacking Session</span>
-        </AppButton>
-      </template>
-    </EmptyState>
+      <div class="rounded-2xl bg-white/95 backdrop-blur-md p-6 sm:p-8 text-center shadow-xl">
+        <div
+          class="w-14 h-14 rounded-2xl bg-[#0F1D33] text-[#BEF264] flex items-center justify-center mx-auto mb-4 shadow-md"
+        >
+          <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" fill="currentColor" />
+            <circle cx="9" cy="8.5" r="1.4" fill="#0F1D33" />
+            <circle cx="15" cy="8.5" r="1.4" fill="#0F1D33" />
+            <circle cx="7.5" cy="13.2" r="1.4" fill="#0F1D33" />
+            <circle cx="12" cy="12.5" r="1.5" fill="#0F1D33" />
+            <circle cx="16.5" cy="13.2" r="1.4" fill="#0F1D33" />
+            <circle cx="10.2" cy="16.8" r="1.3" fill="#0F1D33" />
+            <circle cx="14.2" cy="16.8" r="1.3" fill="#0F1D33" />
+          </svg>
+        </div>
+
+        <h2 class="text-xl font-black text-[#0F1D33] tracking-tight">
+          Start your first open play
+        </h2>
+        <p class="text-sm text-slate-600 mt-1.5 max-w-sm mx-auto">
+          Pick how many courts you have, drop in your players, and let CourtStack handle the paddle
+          racks.
+        </p>
+
+        <div class="mt-5 max-w-xs mx-auto">
+          <AppButton variant="winner" size="lg" full-width @click="showCreateSession = true">
+            <Plus class="w-4 h-4" />
+            <span>Create Session</span>
+          </AppButton>
+        </div>
+      </div>
+    </div>
 
     <!-- Active Session Dashboard -->
     <template v-else>
-      <!-- Active Session Banner Card -->
-      <div
-        class="bg-[#14213D] text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-      >
-        <div class="space-y-1.5 min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <AppBadge :variant="sessionStatusVariant" class="uppercase">
-              {{ activeSession.status }}
-            </AppBadge>
-            <span class="text-xs text-slate-300 font-semibold">
-              Round {{ activeSession.currentRound }} · Created
-              {{ formatRelativeDate(activeSession.createdAt) }}
-            </span>
-          </div>
-          <h2 class="text-xl sm:text-2xl font-extrabold tracking-tight truncate">
-            {{ activeSession.sessionName }}
-          </h2>
-          <p class="text-xs sm:text-sm text-slate-300">
-            {{ matchmakingStore.activeMatches.length }} of {{ totalCourtsCount }} courts in play ·
-            {{ matchmakingStore.winnersStack.length }} Winners ·
-            {{ matchmakingStore.losersStack.length }} Losers ·
-            {{ matchmakingStore.waitingQueue.length }} Waiting
-          </p>
-        </div>
+      <!-- Simple Thumb-Friendly Action Row -->
+      <div class="flex flex-col sm:flex-row gap-2.5">
+        <AppButton
+          v-if="canQuickStart"
+          variant="winner"
+          size="lg"
+          class="w-full sm:flex-1 shadow-sm"
+          @click="handleStartStacking"
+        >
+          <Zap class="w-4 h-4" />
+          <span>Fill Courts &amp; Play</span>
+          <ArrowRight class="w-4 h-4" />
+        </AppButton>
 
-        <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-          <select
-            v-if="sessionsStore.sessions.length > 1"
-            :value="activeSession.id"
-            aria-label="Switch active session"
-            class="px-3 py-2.5 rounded-xl bg-white/10 border border-white/20 text-white text-xs font-semibold focus:outline-none"
-            @change="sessionsStore.selectSession(($event.target as HTMLSelectElement).value)"
-          >
-            <option
-              v-for="b in sessionsStore.sessions"
-              :key="b.session.id"
-              :value="b.session.id"
-              class="text-slate-900"
-            >
-              {{ b.session.sessionName }} ({{ b.session.status }})
-            </option>
-          </select>
+        <AppButton
+          v-else
+          variant="winner"
+          size="lg"
+          class="w-full sm:flex-1 shadow-sm"
+          @click="router.push('/matchmaking')"
+        >
+          <Swords class="w-4 h-4" />
+          <span>Open Live Courts</span>
+          <ArrowRight class="w-4 h-4" />
+        </AppButton>
+
+        <div
+          v-if="isOrganizer && activeSession.status !== 'ended'"
+          class="grid gap-2 sm:flex"
+          :class="canQuickStart ? 'grid-cols-2' : 'grid-cols-1'"
+        >
+          <AppButton variant="outline" size="lg" @click="showAddPlayer = true">
+            <UserPlus class="w-4 h-4 text-[#16A34A]" />
+            <span>Add Player</span>
+          </AppButton>
 
           <AppButton
-            v-if="isOrganizer && activeSession.status !== 'ended'"
-            variant="winner"
-            size="md"
-            @click="handleStartStacking"
+            v-if="canQuickStart"
+            variant="outline"
+            size="lg"
+            @click="router.push('/matchmaking')"
           >
-            <Play class="w-4 h-4" />
-            <span>Start Stacking</span>
+            <Swords class="w-4 h-4 text-sky-600" />
+            <span>Courts</span>
           </AppButton>
         </div>
       </div>
 
-      <!-- KPI Grid -->
-      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+      <!-- 4 Clean Stat Tiles (2x2 on mobile, 4-col on desktop) -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <StatCard
-          label="Total Players"
-          :value="totalPlayers"
-          :subtext="`${matchmakingStore.activeMatches.length * 4} playing now`"
-          :icon="Users"
-          accent="navy"
-        />
-        <StatCard
-          label="Available Courts"
-          :value="`${availableCourtsCount} / ${totalCourtsCount}`"
-          :subtext="availableCourtsCount === 0 ? 'All courts active' : 'Ready for next match'"
+          label="Courts Live"
+          :value="`${liveCourtsCount}/${totalCourtsCount}`"
+          :subtext="availableCourtsCount === 0 ? 'All courts full!' : `${availableCourtsCount} open`"
           :icon="LayoutGrid"
           accent="playing"
         />
         <StatCard
-          label="Games Played"
-          :value="gamesPlayedCount"
-          :subtext="`Current Round ${activeSession.currentRound}`"
-          :icon="Trophy"
-          accent="winner"
-        />
-        <StatCard
-          label="Players Waiting"
+          label="Ready to Play"
           :value="playersWaitingCount"
-          :subtext="playersWaitingCount >= 4 ? 'Enough for a match' : 'Need 4 to start'"
+          :subtext="
+            playersWaitingCount >= 4
+              ? 'Ready for a match'
+              : `Need ${4 - playersWaitingCount} more`
+          "
           :icon="Clock"
           accent="waiting"
         />
+        <StatCard
+          label="Players"
+          :value="totalPlayers"
+          :subtext="`${liveCourtsCount * 4} on court now`"
+          :icon="Users"
+          accent="navy"
+        />
+        <StatCard
+          label="Games Played"
+          :value="gamesPlayedCount"
+          :subtext="`Round ${activeSession.currentRound}`"
+          :icon="Trophy"
+          accent="winner"
+        />
       </div>
 
-      <!-- Player Table + Leaderboard -->
-      <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
-        <div class="xl:col-span-2">
+      <!-- Mobile Tab Switcher (Prevents duplicate long scrolling on phones!) -->
+      <div class="lg:hidden grid grid-cols-2 p-1 rounded-2xl bg-slate-200/70">
+        <button
+          type="button"
+          class="py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all"
+          :class="
+            mobileTab === 'players'
+              ? 'bg-white text-[#0F1D33] shadow-sm'
+              : 'text-slate-600'
+          "
+          @click="mobileTab = 'players'"
+        >
+          <Users class="w-3.5 h-3.5" />
+          <span>Players ({{ totalPlayers }})</span>
+        </button>
+        <button
+          type="button"
+          class="py-2.5 px-3 rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all"
+          :class="
+            mobileTab === 'leaderboard'
+              ? 'bg-white text-[#0F1D33] shadow-sm'
+              : 'text-slate-600'
+          "
+          @click="mobileTab = 'leaderboard'"
+        >
+          <Trophy class="w-3.5 h-3.5" />
+          <span>Top Players</span>
+        </button>
+      </div>
+
+      <!-- Players & Top Players (Tabbed on Mobile, Side-by-Side on Desktop) -->
+      <div class="grid grid-cols-1 lg:grid-cols-5 gap-4 sm:gap-5 items-start">
+        <div
+          class="lg:col-span-3"
+          :class="mobileTab === 'players' ? 'block' : 'hidden lg:block'"
+        >
           <DashboardPlayerTable
             :players="sessionPlayers"
             @select-player="selectedProfilePlayer = $event"
           />
         </div>
 
-        <div>
+        <div
+          class="lg:col-span-2"
+          :class="mobileTab === 'leaderboard' ? 'block' : 'hidden lg:block'"
+        >
           <LeaderboardCard
-            title="Session Leaderboard"
+            title="Top Players"
             :entries="leaderboardEntries"
             @select="handleSelectLeaderboardEntry"
           />

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Trophy, Layers, Users, BarChart3, Info } from 'lucide-vue-next'
+import { ArrowLeft, Trophy, Layers, Users, BarChart3, Info } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 
 const authStore = useAuthStore()
@@ -12,15 +12,17 @@ const authStore = useAuthStore()
       class="hidden lg:flex lg:w-[44%] xl:w-[42%] bg-[#14213D] text-white p-10 xl:p-14 flex-col justify-between relative overflow-hidden"
     >
       <div class="relative z-10">
-        <div class="flex items-center gap-3">
-          <div class="w-11 h-11 rounded-2xl bg-[#16A34A] flex items-center justify-center shadow-lg">
+        <RouterLink to="/" class="inline-flex items-center gap-3 group">
+          <div
+            class="w-11 h-11 rounded-2xl bg-[#16A34A] flex items-center justify-center shadow-lg group-hover:scale-105 transition-transform"
+          >
             <Trophy class="w-6 h-6 text-white" />
           </div>
           <div>
             <span class="text-xl font-extrabold tracking-tight block">CourtStack</span>
             <span class="text-xs text-slate-300 font-medium">Pickleball Stacking Manager</span>
           </div>
-        </div>
+        </RouterLink>
 
         <h1 class="text-3xl xl:text-4xl font-extrabold tracking-tight mt-12 leading-tight">
           Fast, effortless paddle stacking for open play.
@@ -77,7 +79,7 @@ const authStore = useAuthStore()
     <!-- Right Auth Form Panel -->
     <main class="flex-1 flex flex-col items-center justify-center p-5 sm:p-8">
       <!-- Mobile Brand Header -->
-      <div class="lg:hidden flex items-center gap-2.5 mb-6">
+      <RouterLink to="/" class="lg:hidden flex items-center gap-2.5 mb-6">
         <div class="w-10 h-10 rounded-xl bg-[#14213D] flex items-center justify-center">
           <Trophy class="w-5 h-5 text-[#16A34A]" />
         </div>
@@ -85,9 +87,18 @@ const authStore = useAuthStore()
           <span class="text-lg font-extrabold text-[#14213D] block leading-none">CourtStack</span>
           <span class="text-xs text-slate-500">Pickleball Stacking Manager</span>
         </div>
-      </div>
+      </RouterLink>
 
       <div class="w-full max-w-md">
+        <div class="mb-4">
+          <RouterLink
+            to="/"
+            class="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-[#14213D] transition-colors"
+          >
+            <ArrowLeft class="w-3.5 h-3.5" />
+            <span>Back to Home</span>
+          </RouterLink>
+        </div>
         <div
           v-if="!authStore.firebaseEnabled"
           class="mb-4 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900"
